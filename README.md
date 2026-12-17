@@ -1,67 +1,95 @@
 # Campus Advisor
 
-A clean, minimal **LangGraph + RAG + FastAPI** assistant for answering campus questions across academic records, fee policies, and general campus help.
+A LangGraph RAG assistant that answers campus questions about courses, student records, fees and scholarships, served with FastAPI and a dark-themed web UI.
 
 ## Architecture
 
+```mermaid
+flowchart LR
+    C[classifier_node] --> A[academic_rag_node<br/>courses + students]
+    C --> F[fee_rag_node<br/>fees + scholarships]
+    C --> G[general_node<br/>out-of-scope]
+    A --> R[response_node<br/>faithfulness check]
+    F --> R
+    G --> R
 ```
-START ──▶ classifier_node ──┬──▶ academic_rag_node ──┐
-                            ├──▶ fee_rag_node      ──┼──▶ response_node ──▶ END
-                            └──▶ general_node      ──┘
+
+## Features
+
+- Domain-partitioned TF-IDF retrieval over markdown files, chunked by `##` headings
+- Conditional routing with a faithfulness check on the response
+- Strict Pydantic request and response models
+- Ragas-style evaluation and LangSmith tracing support
+
+## Tech stack
+
+Python, LangGraph, FastAPI, Pydantic, TF-IDF, Groq (`openai/gpt-oss-120b`)
+
+## Project structure
+
+```
+app/
+  main.py       # FastAPI app and endpoints
+  graph.py      # state, nodes and router
+  rag.py        # build_retriever()
+  schemas.py    # Pydantic models
+data/
+  courses.md  students.md  fees.md
+evaluate_rag.py
 ```
 
-| Component | File | Purpose |
-|---|---|---|
-| RAG Retriever | `app/rag.py` | `build_retriever()` chunks markdown docs by `##` headings and ranks them with TF-IDF cosine similarity |
-| LangGraph Workflow | `app/graph.py` | Defines `AdvisorState`, `classifier_node`, `academic_rag_node`, `fee_rag_node`, `general_node`, `response_node` (faithfulness check), and `route_question` |
-| API Schemas | `app/schemas.py` | Pydantic models (`AskRequest`, `AskResponse`, `RetrievedDoc`, `HealthResponse`) |
-| FastAPI Server | `app/main.py` | `GET /api/health`, `POST /api/ask`, `GET /api/eval`, and static UI serving |
-| Dark Theme UI | `static/` | Interactive LangGraph route visualizer, retrieved RAG chunks, faithfulness check, and Ragas evaluation table |
-| Evaluation Suite | `evaluate_rag.py` | Ragas-style evaluation (Context Precision, Faithfulness, Answer Relevancy) saving `eval_results.json` |
+## Setup
 
-## Knowledge Base (`data/`)
-- `data/courses.md` — 12 courses with credits, prerequisites, schedule, instructor, and room (`academic`)
-- `data/students.md` — 8 student records with program, CGPA, completed/enrolled courses (`academic`)
-- `data/fees.md` — B.Tech/BSc tuition, hostel & mess charges, late fees, scholarships, and refund policy (`fee`)
-
-## Setup & Run
-
-1. Install dependencies and start the FastAPI server:
-```powershell
-cd campus-advisor
-py -m pip install -r requirements.txt
-py -m uvicorn app.main:app --reload
+```bash
+git clone <your-repo-url>
+cd <repo-folder>
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
 ```
-*(Or use the workspace `.venv`: `..\.venv\Scripts\uvicorn.exe app.main:app --reload`.)*
 
-2. Open **http://127.0.0.1:8000** in your browser.
+Create a `.env` file (do not commit it):
 
-*(Optional) Configure `.env` with `LLM_PROVIDER=groq` + `GROQ_API_KEY` (or `gemini` + `GOOGLE_API_KEY`), and optionally `LANGSMITH_TRACING=true` + `LANGSMITH_API_KEY` for LangSmith trace logging.*
+```
+GROQ_API_KEY=your_key
+LANGSMITH_API_KEY=your_key       # optional, for tracing
+LANGSMITH_TRACING=true           # optional
+```
 
-## How to Check Results
+## Run
 
-1. **In the Frontend UI (`http://127.0.0.1:8000`)**:
-   - **Top Status Pills**: Confirm `API Online` and the active LLM (`groq` / `gemini` / `fallback`).
-   - **LangGraph Execution Route**: Click any scenario chip or ask a question to watch which branch (`academic_rag_node`, `fee_rag_node`, or `general_node`) executed.
-   - **Answer & Faithfulness Check**: Inspect the generated answer and whether all figures match the retrieved context.
-   - **Retrieved Context (RAG)**: Inspect the exact markdown chunks and TF-IDF similarity scores.
-   - **Ragas-Style Evaluation Results**: Scroll to the bottom table to view per-case and average **Context Precision**, **Faithfulness**, and **Answer Relevancy** loaded from `/api/eval`.
+```bash
+uvicorn app.main:app --reload
+```
 
-2. **Via Ragas-Style Evaluation Script**:
-   ```powershell
-   cd campus-advisor
-   py evaluate_rag.py
-   ```
-   Prints per-case metrics and averages to the terminal and updates `eval_results.json` (automatically reflected in the UI).
+Open http://127.0.0.1:8000
 
-3. **Via FastAPI Docs / Endpoints**:
-   - Interactive Swagger UI: **http://127.0.0.1:8000/docs**
-   - `GET /api/health` — system & LLM status
-   - `POST /api/ask` — run a question through the graph
-   - `GET /api/eval` — view saved Ragas evaluation metrics
+## API
 
-4. **Via Automated Tests**:
-   ```powershell
-   cd campus-advisor
-   py -m pytest -v
-   ```
+| Endpoint | Purpose |
+|---|---|
+| `/api/health` | Service status |
+| `/api/ask` | Ask a question |
+| `/api/eval` | Evaluation results |
+
+## Evaluation
+
+```bash
+python evaluate_rag.py
+```
+
+| Metric | Average (6 cases) |
+|---|---|
+| Context Precision | 0.94 |
+| Faithfulness | 0.83 |
+| Answer Relevancy | 0.92 |
+
+The greeting case scores 0.00 on faithfulness because it has no retrieved context by design.
+
+## Known limitation
+
+A question needing both fee policy and student data (e.g. "What is the B.Tech tuition fee for Aarav Mehta after his scholarship?") is routed only to the fee branch, so the answer is incomplete. Planned fix: a cross-domain route that queries both retrievers when a student name is detected.
+
+## Data
+
+All records in `data/` are fictional sample data.
