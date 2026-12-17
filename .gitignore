@@ -1,0 +1,15 @@
+.env
+__pycache__/
+.pytest_cache/
+.venv/
+submission.md
+eval_results.json
+submission.pdf
+campus-advisor.pdf
+.claude_work/
+.gemini/
+.codex/
+.cursor/
+.env
+.env.*
+!.env.example
